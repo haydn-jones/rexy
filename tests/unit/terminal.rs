@@ -243,6 +243,40 @@ fn a_picture_that_comes_or_goes_alone_is_drawn_and_keeps_its_pixels_meanwhile() 
 }
 
 #[test]
+fn a_picture_that_moves_is_played_while_it_is_on_show() {
+    let (handle, wakes) = worker(encode(&mut pictured()));
+    wakes.recv_timeout(WAIT).unwrap();
+    // A red frame and a blue one, 60 ms each, round and round.
+    write(
+        &handle,
+        b"\x1b_Ga=T,f=32,i=2,s=1,v=1,C=1,q=2;/wAA/w==\x1b\\\
+          \x1b_Ga=f,f=32,i=2,s=1,v=1,z=60,q=2;AAD//w==\x1b\\\
+          \x1b_Ga=a,i=2,r=1,z=60,q=2\x1b\\\
+          \x1b_Ga=a,i=2,s=3,q=2\x1b\\",
+    );
+    let shows = |rgba: [u8; 4]| {
+        let pictures = &handle.latest().unwrap().pictures;
+        pictures.first().is_some_and(|placed| placed.picture.rgba == rgba)
+    };
+    // Each is drawn in its turn, with nothing written meanwhile.
+    for rgba in [[0, 0, 255, 255], [255, 0, 0, 255], [0, 0, 255, 255]] {
+        until(&wakes, || shows(rgba));
+    }
+    // Out of sight it is left as it is, and goes on from there when seen.
+    handle.show(false);
+    std::thread::sleep(QUIET);
+    let _ = wakes.drain().count();
+    assert!(wakes.recv_timeout(QUIET * 2).is_err());
+    handle.show(true);
+    wakes.recv_timeout(WAIT).unwrap();
+    // Stopped by its program, it is drawn no more.
+    write(&handle, b"\x1b_Ga=a,i=2,s=1,q=2\x1b\\");
+    std::thread::sleep(QUIET);
+    let _ = wakes.drain().count();
+    assert!(wakes.recv_timeout(QUIET * 2).is_err());
+}
+
+#[test]
 fn a_picture_is_never_read_from_a_file_its_program_names() {
     let mut terminal = pictured();
     assert_eq!(terminal.is_kitty_image_from_file_allowed().unwrap(), Some(false));

@@ -7,9 +7,7 @@
 //! each answer is dealt with when it comes.
 use crate::{
     ghostty::Theme,
-    model::{
-        self, Action, Activity, Border, Division, Edit, Float, Host, Pane, Session, Tab, View, Wait,
-    },
+    model::{self, Action, Activity, Border, Edit, Float, Host, Pane, Session, Tab, View, Wait},
     notify::Herald,
     program::Program,
     ssh,
@@ -658,9 +656,9 @@ struct Connection<'a> {
     showing: HashSet<String>,
     /// The fetching of the last text a program copied.
     copying: Option<JoinHandle<()>>,
-    /// Where borders and floating layers were last asked to go, for `shape`
-    /// to ask of the server.
-    shaping: watch::Sender<Vec<(&'static str, Value)>>,
+    /// Where borders and floating layers are asked to go, for `shape` to ask
+    /// of the server.
+    shaping: mpsc::UnboundedSender<Shaped>,
 }
 
 #[derive(Default)]
@@ -1604,7 +1602,7 @@ impl<'a> Connection<'a> {
                 (self.session(&pane)?, "session.swap_blocks", payload, None)
             }
             Action::Divide(borders) => {
-                let request = |border: &Division| {
+                for border in borders {
                     let request = json!({
                         "session_id": self.session(&border.before)?,
                         "direction": if border.upright { "horizontal" } else { "vertical" },
@@ -1612,10 +1610,9 @@ impl<'a> Connection<'a> {
                         "after_block_id": border.after,
                         "ratio": border.ratio,
                     });
-                    anyhow::Ok(("session.resize_pane", request))
-                };
-                let requests = borders.iter().map(request).collect::<Result<_>>()?;
-                let _ = self.shaping.send(requests);
+                    let border = format!("{} {}", border.before, border.after);
+                    let _ = self.shaping.send((border, "session.resize_pane", request));
+                }
                 return Ok(());
             }
             Action::NewFloat { session, tab, bounds } => {
@@ -1635,7 +1632,7 @@ impl<'a> Connection<'a> {
             }
             Action::Place { session, layer, bounds } => {
                 let request = json!({"session_id": session, "layer_id": layer, "bounds": bounds});
-                let _ = self.shaping.send(vec![("session.resize_layer", request)]);
+                let _ = self.shaping.send((layer, "session.resize_layer", request));
                 return Ok(());
             }
             Action::Stow { session, layers, back } => {
@@ -2083,18 +2080,27 @@ fn list(sessions: &mut Vec<Session>, event: &Event) {
     }
 }
 
+/// Something asked to move, by what it is: a border by the panes either side
+/// of it, or a floating layer. With it, the method that moves it and what
+/// that is asked.
+type Shaped = (String, &'static str, Value);
+
 /// Move borders and floating layers as they are asked to be moved, one request
 /// at a time, each by its method: a drag asks faster than a server answers,
-/// and every move reflows the terminals it touches. Only where they were last
-/// asked to go is asked of the server, once it has answered for the time
-/// before. The view that comes of it is in the server's news.
-fn shape(rpc: Rpc, shared: Shared) -> watch::Sender<Vec<(&'static str, Value)>> {
-    let (shaping, mut asked) = watch::channel(Vec::new());
+/// and every move reflows the terminals it touches. Of each of them, only
+/// where it was last asked to go is asked of the server, once it has answered
+/// for the time before. The view that comes of it is in the server's news.
+fn shape(rpc: Rpc, shared: Shared) -> mpsc::UnboundedSender<Shaped> {
+    let (shaping, mut asked) = mpsc::unbounded_channel::<Shaped>();
     tokio::spawn(async move {
         // Until the connection is dropped, and the asking with it.
-        while asked.changed().await.is_ok() {
-            let requests = asked.borrow_and_update().clone();
-            for (method, request) in requests {
+        while let Some(first) = asked.recv().await {
+            let mut last = vec![first];
+            while let Ok(next) = asked.try_recv() {
+                last.retain(|held| held.0 != next.0);
+                last.push(next);
+            }
+            for (_, method, request) in last {
                 // What the server would not do is said. That the connection ended
                 // is said already, above its last screen.
                 if let Err(error) = rpc.call(method, request).await

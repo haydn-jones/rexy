@@ -16,7 +16,7 @@ Rexy is unofficial and not affiliated with Superlogical. It is early software fo
 - **Notifications that take you there.** Click one to go to the pane that sent it.
 - **Splits.** Split, resize and zoom panes, and move them between tabs.
 - **Floating panes.** A scratch terminal over any tab: one key makes it, takes you to it, and from it puts it away, still running. Float any pane out of the layout and dock it again, and move and resize it with the mouse. They are Rex's own floating layers, so every client sees them.
-- **A real terminal.** libghostty does the emulation: Kitty graphics, hyperlinks, search through the whole history, and your Ghostty theme and font.
+- **A real terminal.** libghostty does the emulation: Kitty graphics and their animations, hyperlinks, search through the whole history, and your Ghostty theme and font.
 - **Files and pictures reach the pane's machine.** Drop files on a pane, or paste a picture, and their paths are typed there. For a server on another machine they are sent to it first.
 - **Rex's own keymap**, from your home server's `init.lua`, and a command palette, where the actions you write there ask their questions. They act on the session on show, whichever server it is on, and can call your other servers by name.
 
@@ -77,11 +77,12 @@ With the mouse: drag the line between two panes to resize them, drag a pane's he
 
 - **Your tab stays put.** The window shows the tab you chose, not the one another client or the `rex` CLI has the server show.
 - **Panes fit the window that shows them.** Showing a tab takes its panes from any other client, which takes them back when it shows the tab.
+- **A key bound straight to a Lua function is answered by the pane's own server.** In a session on another server, the function in your home's `init.lua` does not run. Name it with `rex.action` and bind the key to that, and it runs everywhere.
 - **Remote control is off by default.** `rex -C <client> do …` works only after you choose **Allow Remote Control** in the palette. With it on, any client of the server can type into a pane or close things.
 - **Text is drawn as Ghostty draws it**, on whole pixels, in the `font-family` of your Ghostty configuration or else JetBrains Mono. Emoji and Nerd Font icons come from the fonts on your machine.
 - **Programs cannot reach your machine.** They can copy to the clipboard but never read it, `file` links are never opened, and pictures are accepted only as pixels sent inline.
 - **State** is kept in `rexy/state.json` under `$XDG_STATE_HOME` or `~/.local/state`.
-- **Not yet:** moving a pane to another session, animated pictures.
+- **Not yet:** moving a pane to another session, which Rex has no call for.
 
 Rexy speaks revisions 13 to 18 of Rex's control API, and refuses a server too old for the first of them.
 

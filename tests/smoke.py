@@ -74,7 +74,9 @@ with tempfile.TemporaryDirectory(prefix='rexy-smoke-', dir=repo / 'work') as dir
                 display_write = None
                 if not select.select([display_read], [], [], 10)[0]:
                     raise RuntimeError('private Xvfb did not start')
-                number = os.read(display_read, 64).decode().strip()
+                # Xvfb writes the number and then the end of its line, and dies
+                # if the pipe is closed between the two: so the whole line is read.
+                number = open(display_read, closefd=False).readline().strip()
                 assert number.isdigit(), 'invalid Xvfb display number'
                 display = ':' + number
             finally:

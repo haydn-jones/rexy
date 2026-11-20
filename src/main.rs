@@ -83,6 +83,9 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // The window's fonts are found among this machine's, which are listed
+    // while it opens.
+    rexy::ui::fonts::list();
     let remembered = rexy::ui::Remembered::load();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

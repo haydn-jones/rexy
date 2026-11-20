@@ -521,6 +521,8 @@ fn run_worker(receiver: flume::Receiver<Command>, shared: &Arc<Shared>, nonce: u
     // The terminal has been written to since text was last looked for in it.
     let mut wrote = false;
     let mut packing = None;
+    // The clock that pictures which move are played by.
+    let began = Instant::now();
     let mut shown = shared.shown.load(Ordering::Relaxed);
     loop {
         // A pane that comes on show is owed what its terminal has come to.
@@ -530,6 +532,9 @@ fn run_worker(receiver: flume::Receiver<Command>, shared: &Arc<Shared>, nonce: u
         owed |= selecting.tick(&terminal)?;
         let looking = finding.work(&mut terminal, std::mem::take(&mut wrote))?;
         let now = Instant::now();
+        // How long until a picture that moves is due its next frame, while
+        // one plays and is drawn.
+        let mut playing = None;
         let wait = {
             let mut renderer = renderer.borrow_mut();
             let found = finding.found()?;
@@ -555,6 +560,13 @@ fn run_worker(receiver: flume::Receiver<Command>, shared: &Arc<Shared>, nonce: u
                 _ if hidden => None,
                 _ if now < due => Some(due - now),
                 _ => {
+                    // Nor has the terminal a clock for pictures that move:
+                    // each goes on to the frame now due as one is drawn here,
+                    // and its next is waited for no less than a frame.
+                    let time = now.duration_since(began).as_millis() as u64;
+                    let next = terminal.kitty_graphics_animation_tick(time)?;
+                    let next = next.map(|next| Duration::from_millis(next.saturating_sub(time)));
+                    playing = next.map(|next| next.max(FRAME_INTERVAL));
                     renderer.publish(&terminal, shared)?;
                     owed = false;
                     None
@@ -566,7 +578,7 @@ fn run_worker(receiver: flume::Receiver<Command>, shared: &Arc<Shared>, nonce: u
         let wait = match wait {
             _ if looking => Some(Duration::ZERO),
             _ if selecting.scrolling => Some(wait.unwrap_or(FRAME_INTERVAL).min(FRAME_INTERVAL)),
-            None => pack(&mut terminal, &mut packing, now)?,
+            None => pack(&mut terminal, &mut packing, now)?.into_iter().chain(playing).min(),
             _ => wait,
         };
         let Some(command) = input.next(wait) else {

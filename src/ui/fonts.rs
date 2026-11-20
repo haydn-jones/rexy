@@ -88,14 +88,28 @@ pub fn family(bold: bool, italic: bool) -> FontFamily {
     }
 }
 
-/// The fonts of this machine, which are listed when first one is asked for.
+/// The finder of this machine's fonts.
 struct Machine {
     /// The families the user names for the terminal's text.
     named: Vec<String>,
-    listed: Mutex<LazyLock<Listed>>,
 }
 
 type Listed = (Collection, SourceCache);
+
+/// The fonts of this machine, which are listed once: when first one is asked
+/// for, or ahead of that by `list`.
+static LISTED: LazyLock<Mutex<Listed>> = LazyLock::new(|| {
+    let all = CollectionOptions { shared: false, system_fonts: true };
+    Mutex::new((Collection::new(all), SourceCache::default()))
+});
+
+/// Begin to list them, off to one side. It takes a moment: asked as the
+/// program starts, that is while its window opens.
+pub fn list() {
+    std::thread::spawn(|| {
+        LazyLock::force(&LISTED);
+    });
+}
 
 impl Machine {
     /// Put the families the user names at the head of each of the terminal's
@@ -103,7 +117,7 @@ impl Machine {
     /// with no face of a look draws that look in the nearest it has, as it
     /// does in Ghostty: its italic text is upright where it has none that leans.
     fn lead(&self, ctx: &egui::Context) {
-        let mut listed = self.listed.lock();
+        let mut listed = LISTED.lock();
         for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
             let weight = if bold { FontWeight::BOLD } else { FontWeight::NORMAL };
             let style = if italic { FontStyle::Italic } else { FontStyle::Normal };
@@ -163,7 +177,7 @@ impl FontProvider for Machine {
             _ => return None,
         };
         let wanted = request.cluster.chars().next()?;
-        let mut listed = self.listed.lock();
+        let mut listed = LISTED.lock();
         let mut nerds: Vec<String>;
         let families = if icons {
             // The user's own fonts come first, as they do in Ghostty. Then a
@@ -196,17 +210,13 @@ impl FontProvider for Machine {
 /// window's whatever draws what none of them can. This client's own finder is
 /// asked first, for its two families, and then the desktop's choice is taken.
 pub fn install(ctx: &egui::Context, named: Vec<String>) {
-    let list = || {
-        let all = CollectionOptions { shared: false, system_fonts: true };
-        (Collection::new(all), SourceCache::default())
-    };
-    let machine = Arc::new(Machine { named, listed: Mutex::new(LazyLock::new(list)) });
+    let machine = Arc::new(Machine { named });
     // A cell is as large as its font's letters, so a font that is named is
     // found before anything is drawn.
     machine.lead(ctx);
-    // Listing a machine's fonts takes a moment, and so does finding the one
-    // for emoji among them. Both are done ahead, off to one side, so that the
-    // first emoji on screen does not hold the window up.
+    // Finding the font for emoji among a machine's fonts takes a moment too.
+    // It is done ahead, off to one side, so that the first emoji on screen
+    // does not hold the window up.
     let ahead = Arc::clone(&machine);
     std::thread::spawn(move || {
         let family = FontFamily::Name(EMOJI.into());

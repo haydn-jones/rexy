@@ -7,7 +7,7 @@ mod close;
 pub mod commands;
 mod find;
 mod floats;
-mod fonts;
+pub mod fonts;
 mod frame;
 mod heard;
 mod hosts;
@@ -614,10 +614,11 @@ impl eframe::App for App {
             // What the pointer has hold of, such as a border, goes where it does.
             let held = ui.input(|i| i.pointer.any_down());
             let shown = self.motion.place(ui.ctx(), &tab.id, &belong, held);
-            let card = |part: Rect| {
+            let place = |part: Rect| {
                 let [min, max] = [part.min, part.max].map(|at| area.lerp_inside(at.to_vec2()));
-                Rect::from_min_max(min, max).shrink(GUTTER / 2.0)
+                Rect::from_min_max(min, max)
             };
+            let card = |part: Rect| place(part).shrink(GUTTER / 2.0);
             // Each terminal is sized for the place the server has given its
             // pane, which one held by the pointer comes to as the server answers.
             let cards = shown.into_iter().zip(panes).map(|(shown, pane)| [shown, part(pane)]);
@@ -649,9 +650,13 @@ impl eframe::App for App {
                 };
                 self.float(ui, tab, float, round, ground);
                 draw(self, ui, Some(float));
-                // Its borders stay where the server has them, and so are not
-                // there to drag while the pointer has the layer elsewhere.
-                if view.connected && taken.is_none_or(|(held, _)| held != float.id) {
+                // Its borders are where the server has them, in a tab that
+                // fills `area`: so where the pointer has the layer elsewhere,
+                // they are in a tab that is as far from this one.
+                if view.connected {
+                    let whole = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+                    let ahead = taken.filter(|(held, _)| *held == float.id);
+                    let area = ahead.map_or(area, |(_, ahead)| place(ahead.transform_rect(whole)));
                     self.borders(ui, tab, area, Some(float));
                 }
             }
