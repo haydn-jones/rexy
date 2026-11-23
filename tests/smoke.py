@@ -63,8 +63,9 @@ with tempfile.TemporaryDirectory(prefix='rexy-smoke-', dir=repo / 'work') as dir
                 '--json', '--', '/bin/sh'], text=True))
             # The window keeps what it remembers here, away from the user's own.
             env = dict(os.environ, REXY_TEST_SERVER=endpoint, XDG_STATE_HOME=str(work / 'local'))
-            subprocess.run(['./scripts/dev', 'test', '--locked', '--test', 'live', '--',
-                '--ignored', '--nocapture', '--test-threads=1'], cwd=repo, env=env, check=True)
+            # Those named for it, one of them among the unit tests.
+            subprocess.run(['./scripts/dev', 'test', '--locked', '--lib', '--test', 'live', 'live_',
+                '--', '--ignored', '--nocapture', '--test-threads=1'], cwd=repo, env=env, check=True)
             display_read, display_write = os.pipe()
             try:
                 start(['Xvfb', '-displayfd', str(display_write), '-screen', '0',

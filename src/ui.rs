@@ -40,7 +40,8 @@ use eframe::egui::{self, Align2, FontId, Key, Margin, Rect, RichText, Sense, Vec
 use crate::{
     backend::Client,
     ghostty::Theme,
-    model::{Action, Float, Host, Pane, Question, Tab, View},
+    link,
+    model::{Action, Float, Host, Pane, Question, Sought, Tab, View},
     notify::{Desktop, Herald},
 };
 use close::Closing;
@@ -175,6 +176,8 @@ pub struct App {
     /// client's to do, and the files dropped on it since it last drew.
     offers: Option<offers::Offers>,
     dropped: Vec<PathBuf>,
+    /// The path last under the pointer with Ctrl held, in a pane.
+    sought: Option<Sought>,
     /// The tab on show that its list was last scrolled to, and in which list. It
     /// is scrolled to once, and the list is the user's to scroll after that.
     followed: Option<egui::Id>,
@@ -238,6 +241,7 @@ impl App {
             closing: Closing::default(),
             offers: offers::Offers::listen(cc, cc.egui_ctx.clone()),
             dropped: Vec::new(),
+            sought: None,
             followed: None,
             theme,
         }
@@ -512,6 +516,24 @@ impl eframe::App for App {
         self.wanting = self.wanted(&views);
         self.hosts = views.iter().map(|view| view.connected && !view.sessions.is_empty()).collect();
         self.returned(&ctx, &views);
+        // Where a pane's machine has the path under the pointer, if that is
+        // still the one asked after. Ctrl let go, it is asked afresh next time:
+        // the directory it is read in may have changed.
+        for found in views.iter_mut().filter_map(|view| view.found.take()) {
+            let asked = |sought: &Sought| sought.pane == found.pane && sought.path == found.path;
+            if self.sought.as_ref().is_some_and(asked) {
+                self.sought = Some(found);
+            }
+        }
+        if !ctx.input(|i| i.modifiers.ctrl) {
+            self.sought = None;
+        }
+        // A file of a pane's machine, which the user asked for: the desktop's to open.
+        for file in views.iter_mut().filter_map(|view| view.opened.take()) {
+            if let Err(error) = link::open(&file) {
+                self.toast.say(format!("{} could not be opened: {error}", file.display()));
+            }
+        }
         // All of a pane, which the user asked for, is theirs wherever they are now.
         for mut output in views.iter_mut().filter_map(|view| view.output.take()) {
             output.truncate(output.trim_end().len());

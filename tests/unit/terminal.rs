@@ -1,4 +1,5 @@
 use super::*;
+use crate::link::Kind;
 use libghostty_vt::terminal::ScrollViewport;
 
 pub(crate) fn terminal(cols: u16, rows: u16) -> Terminal<'static, 'static> {
@@ -788,7 +789,10 @@ fn links_are_those_marked_and_those_written_out() {
     terminal.vt_write(b"see (https://example.com/a_(b)).\r\n");
     terminal.vt_write(b"\x1b]8;;file:///etc/passwd\x1b\\x\x1b]8;;\x1b\\ ftp.example.com");
     let frame = render(&terminal);
-    let link = |x, y| crate::link::at(&frame, x, y).map(|link| (link.target, link.spans));
+    let link = |x, y| {
+        let link = crate::link::at(&frame, x, y).filter(|link| link.kind == Kind::Address);
+        link.map(|link| (link.target, link.spans))
+    };
     // A marked link leads where it says, not where its text reads.
     let marked = Some(("https://rex.example/docs".to_owned(), vec![(0, 2, 6)]));
     assert_eq!(link(2, 0), marked);
@@ -829,6 +833,33 @@ fn links_are_those_marked_and_those_written_out() {
     assert_eq!(frame.beyond, [Some(String::new()), Some(String::new())]);
     let short = Some(("https://example.com/a".to_owned(), vec![(0, 2, 20), (1, 0, 3)]));
     assert_eq!(shown(frame, 2, 0), short);
+}
+
+#[test]
+fn a_word_that_may_be_a_path_is_read_apart_from_what_is_around_it() {
+    let mut terminal = terminal(40, 3);
+    terminal.vt_write(b"at src/main.rs:12:5: and (notes.txt).\r\n");
+    terminal.vt_write(b"'~/a b' x.rs:7 ssh://host/x -- ..");
+    let frame = render(&terminal);
+    let path = |x, y| {
+        let link = crate::link::at(&frame, x, y)?;
+        Some((link.target, link.kind, link.spans))
+    };
+    let read = |path: &str, line, span| Some((path.to_owned(), Kind::Path(line), vec![span]));
+    // The line named after it, and the column after that, are not of its name,
+    // and are of what shows it. Not so the colon after those.
+    let numbered = read("src/main.rs", Some(12), (0, 3, 19));
+    assert_eq!((path(3, 0), path(18, 0), path(19, 0)), (numbered.clone(), numbered, None));
+    // Any word may name a file: whether it does is for the pane's machine to say.
+    assert_eq!(path(22, 0), read("and", None, (0, 21, 24)));
+    // Brackets, quotes and the end of a sentence are not of it.
+    assert_eq!((path(25, 0), path(35, 0)), (None, None));
+    assert_eq!(path(30, 0), read("notes.txt", None, (0, 26, 35)));
+    assert_eq!(path(2, 1), read("~/a", None, (1, 1, 4)));
+    assert_eq!(path(5, 1), read("b", None, (1, 5, 6)));
+    assert_eq!(path(9, 1), read("x.rs", Some(7), (1, 8, 14)));
+    // An address of a kind not followed is no path, and neither is what names nothing.
+    assert_eq!((path(20, 1), path(28, 1), path(31, 1)), (None, None, None));
 }
 
 /// Counts what each thread asks of the allocator, for the benchmarks.

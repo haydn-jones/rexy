@@ -6,6 +6,7 @@
 //! of it newer than the one held. Nothing asked is waited for where input is taken:
 //! each answer is dealt with when it comes.
 use crate::{
+    fetch,
     ghostty::Theme,
     model::{self, Action, Activity, Border, Edit, Float, Host, Pane, Session, Tab, View, Wait},
     notify::Herald,
@@ -46,6 +47,9 @@ const THEME: &str = "com.superlogical.terminal.set_theme";
 const COPIED: &str = "com.superlogical.terminal.clipboard_read";
 const FORMAT: &str = "com.superlogical.terminal.format";
 const BLOB: &str = "com.superlogical.terminal.blob_read";
+const LIST: &str = "com.superlogical.terminal.list_dir";
+/// What a shell runs to open files in the user's editor.
+const EDITOR: &str = r#"exec ${VISUAL:-${EDITOR:-vi}} "$@""#;
 /// How many tabs are kept fed at once, the one on show among them.
 const WARM: usize = 16;
 /// The most a program may copy, and the most of it to ask for at a time.
@@ -210,6 +214,8 @@ impl Client {
             made: told.made.take(),
             copied: told.copied.take(),
             output: told.output.take(),
+            found: told.found.take(),
+            opened: told.opened.take(),
             asked: std::mem::take(&mut told.asked),
             questions: std::mem::take(&mut told.questions),
             settled: std::mem::take(&mut told.settled),
@@ -542,6 +548,9 @@ enum Reply {
     /// Joining a session, and leaving one.
     Joined(String),
     Left(String),
+    /// What a directory of a pane's machine holds by the name of a path asked
+    /// after there: the pane, and the path.
+    Sought(String, String),
     /// The host list.
     Hosts,
     /// What this client's keys do.
@@ -974,6 +983,11 @@ impl<'a> Connection<'a> {
             (Reply::Told(_), Ok(_)) => return,
             (Reply::Told(failed), Err(error)) => {
                 return self.shared.fail(format!("{failed}: {error}"));
+            }
+            (Reply::Sought(pane, path), answer) => {
+                let real = answer.ok().and_then(|listed| held(&listed, parted(&path).1));
+                let found = model::Sought { pane, path, real };
+                return self.shared.change(|s| s.view.found = Some(found));
             }
             (Reply::Hosts, answer) => {
                 // A server too old to keep a host list has none, and a list that
@@ -1574,14 +1588,22 @@ impl<'a> Connection<'a> {
                 }
                 (session, method, payload, None)
             }
-            Action::Split { pane, toward: [x, y] } => {
-                let payload = json!({
-                    "anchor_id": pane,
-                    "direction": if y == 0.0 { "horizontal" } else { "vertical" },
-                    "side": if x + y < 0.0 { "before" } else { "after" },
-                    "layout": self.shell(Some(&pane)),
-                    "focus": true,
-                });
+            Action::Split { pane, toward } => {
+                let payload = beside(&pane, toward, self.shell(Some(&pane)));
+                (self.session(&pane)?, "session.new_split", payload, None)
+            }
+            // A shell, as any new pane has, which reads what the user's shells
+            // read: the editor is theirs as it is named there. The pane is
+            // gone when the editor is left.
+            Action::OpenBeside { pane, path, line } => {
+                let mut layout = self.shell(Some(&pane));
+                let line = line.map(|line| format!("+{line}"));
+                let command = ["sh", "-c", EDITOR, "sh"].map(str::to_owned);
+                let command: Vec<_> = command.into_iter().chain(line).chain([path]).collect();
+                let options = &mut layout["block"]["options"];
+                options["command"] = json!(command);
+                options["interactive"] = json!(true);
+                let payload = beside(&pane, [1.0, 0.0], layout);
                 (self.session(&pane)?, "session.new_split", payload, None)
             }
             Action::MovePane { pane, tab: Some(tab) } => {
@@ -1736,6 +1758,37 @@ impl<'a> Connection<'a> {
                     let sent = upload::send(&rpc, &target, &session, &pane, &files).await;
                     if let Err(error) = sent {
                         shared.fail(format!("Nothing was sent to the pane: {error:#}"));
+                    }
+                });
+                return Ok(());
+            }
+            Action::Seek { pane, path } => {
+                let session = self.session(&pane)?;
+                let (folder, name) = parted(&path);
+                let args = json!({"path": folder, "prefix": name, "files": true});
+                let request = json!({"session_id": session, "block_id": pane, "args": args});
+                self.ask(Reply::Sought(pane, path), LIST, request).await;
+                return Ok(());
+            }
+            Action::Open { path, .. } if self.link.local => {
+                self.shared.change(|s| s.view.opened = Some(path.into()));
+                return Ok(());
+            }
+            Action::Open { pane, path } => {
+                let session = self.session(&pane)?;
+                let (rpc, target, shared) =
+                    (self.rpc.clone(), self.target.clone(), self.shared.clone());
+                tokio::spawn(async move {
+                    // Kept while the user is logged in, where only they can reach it.
+                    let copy = async {
+                        let into = ssh::runtime()?.join("fetched");
+                        fetch::fetch(&rpc, &target, &session, &pane, &path, &into).await
+                    };
+                    match copy.await {
+                        Ok(copy) => shared.change(|s| s.view.opened = Some(copy)),
+                        Err(error) => {
+                            shared.fail(format!("{} was not fetched: {error:#}", parted(&path).1))
+                        }
                     }
                 });
                 return Ok(());
@@ -2040,6 +2093,36 @@ async fn stream(
             }
         }
     }
+}
+
+/// What asks for a new pane on one side of a pane, with this in it: the side
+/// one step along x or y is `toward`.
+fn beside(pane: &str, [x, y]: [f32; 2], layout: Value) -> Value {
+    json!({
+        "anchor_id": pane,
+        "direction": if y == 0.0 { "horizontal" } else { "vertical" },
+        "side": if x + y < 0.0 { "before" } else { "after" },
+        "layout": layout,
+        "focus": true,
+    })
+}
+
+/// A path as the directory it is in and its name there. The directory of a
+/// name on its own is the one a program would read it in, which has no name here.
+fn parted(path: &str) -> (&str, &str) {
+    let path = path.trim_end_matches('/');
+    match path.rsplit_once('/') {
+        Some(("", name)) => ("/", name),
+        Some(parted) => parted,
+        None => ("", path),
+    }
+}
+
+/// Where a directory a server has listed holds something by this very name,
+/// if it does: it lists all that begin as the name does, in either case.
+fn held(listed: &Value, name: &str) -> Option<String> {
+    items(&listed["entries"]).find(|entry| entry["name"] == name)?;
+    Some(format!("{}/{name}", listed["path"].as_str()?.trim_end_matches('/')))
 }
 
 fn items(value: &Value) -> impl Iterator<Item = &Value> + Clone {

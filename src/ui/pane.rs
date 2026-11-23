@@ -21,8 +21,8 @@ use super::{
     },
 };
 use crate::{
-    link,
-    model::{Action, Pane, Tab, View},
+    link::{self, Kind, Link},
+    model::{Action, Pane, Sought, Tab, View},
     terminal::{Copied, Frame, Request, Scroll},
     upload::File,
 };
@@ -218,6 +218,26 @@ impl App {
             let (x, y) = grid.cell_at(pointer, frame);
             link::at(frame, x.into(), y.into())
         });
+        // A path is a link once the pane's machine has said where it has it,
+        // and leads there. It is asked once, when the pointer comes to it, and
+        // not of a last screen: that has no machine to ask.
+        let link = link.and_then(|link| {
+            if link.kind == Kind::Address {
+                return Some(link);
+            }
+            if !live {
+                return None;
+            }
+            let asked = |sought: &Sought| sought.pane == pane.id && sought.path == link.target;
+            if !self.sought.as_ref().is_some_and(asked) {
+                let (pane, path) = (pane.id.clone(), link.target.clone());
+                let client = &self.servers[self.current].client;
+                let _ = client.try_send(Action::Seek { pane: pane.clone(), path: path.clone() });
+                self.sought = Some(Sought { pane, path, real: None });
+            }
+            let target = self.sought.as_ref()?.real.clone()?;
+            Some(Link { target, ..link })
+        });
         if response.hovered() {
             let cursor = match link {
                 Some(_) => egui::CursorIcon::PointingHand,
@@ -227,14 +247,29 @@ impl App {
         }
         // Where it leads is said in full: its text may claim anything.
         let response = match &link {
-            Some(link) => response.on_hover_text_at_pointer(&link.target),
+            Some(Link { target, kind: Kind::Address, .. }) => {
+                response.on_hover_text_at_pointer(target)
+            }
+            Some(Link { target, .. }) => response.on_hover_text_at_pointer(format!(
+                "{target}\nWith Shift, in your editor in a new pane"
+            )),
             None => response,
         };
         if response.clicked()
             && let Some(link) = &link
-            && let Err(error) = link::open(&link.target)
         {
-            self.toast.say(format!("The link could not be opened: {error}"));
+            let (pane, path) = (pane.id.clone(), link.target.clone());
+            match link.kind {
+                Kind::Address => {
+                    if let Err(error) = link::open(&path) {
+                        self.toast.say(format!("The link could not be opened: {error}"));
+                    }
+                }
+                Kind::Path(line) if ui.input(|i| i.modifiers.shift) => {
+                    actions.push(Action::OpenBeside { pane, path, line });
+                }
+                Kind::Path(_) => actions.push(Action::Open { pane, path }),
+            }
         }
         // The terminal is as large as the card will be at rest, from the first:
         // its program is told its size once, not all the way there.
@@ -302,8 +337,8 @@ impl App {
             };
             pointer.forward(state, &mut actions);
             // A selection under way is seen through, whatever its program asks
-            // for meanwhile.
-            if !tracking || state.selecting {
+            // for meanwhile. A press on a link is for the link alone.
+            if (!tracking && link.is_none()) || state.selecting {
                 pointer.select(state);
             }
             scroll = pointer.wheel(Wheel::of(frame, tracking), state, &mut actions);

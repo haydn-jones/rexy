@@ -25,6 +25,7 @@ use tokio_tungstenite::{
 use url::Url;
 
 pub const DATA_PROTOCOL: &str = "rex.data.terminal.v1";
+const BYTES_PROTOCOL: &str = "rex.data.bytes.v1";
 pub const ENDED: &str = "Rex control connection ended";
 const CONTROL_PROTOCOL: &str = "rex.control.v1";
 /// The revisions of the control API this client speaks. It needs what came with the
@@ -368,6 +369,32 @@ pub async fn next_binary(socket: &mut Socket) -> Result<Vec<u8>> {
         if let Message::Binary(bytes) = message(socket, true).await? {
             return Ok(bytes.to_vec());
         }
+    }
+}
+
+/// A new UUID as the kernel makes one, which is as Rex wants it written.
+pub fn id() -> Result<String> {
+    Ok(std::fs::read_to_string("/proc/sys/kernel/random/uuid")?.trim().to_owned())
+}
+
+/// The connection a ticket is for, which carries a file's bytes one way or the other.
+pub async fn bytes(target: &Target, ticket: &str) -> Result<Socket> {
+    let mut socket = socket(target, "/api/data", BYTES_PROTOCOL).await?;
+    handshake(&mut socket, ticket).await?;
+    Ok(socket)
+}
+
+/// The next of what it carries, or None once the server has closed it in the
+/// ordinary way.
+pub async fn part(socket: &mut Socket) -> Result<Option<Vec<u8>>> {
+    let error = match next_binary(socket).await {
+        Ok(part) => return Ok(Some(part)),
+        Err(error) => error,
+    };
+    match error.downcast_ref() {
+        Some(Ended::StreamClosed { code: 1000, .. }) => Ok(None),
+        Some(Ended::StreamClosed { code, reason }) => bail!("{reason} ({code})"),
+        _ => Err(error),
     }
 }
 

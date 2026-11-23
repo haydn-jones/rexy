@@ -985,3 +985,73 @@ async fn what_the_user_has_the_server_do_moves_the_window_with_the_servers_tab()
     assert!(more.await.is_err());
     assert!(shown("w2")(&client.snapshot()));
 }
+
+#[test]
+fn a_path_is_its_name_and_the_directory_that_holds_it() {
+    assert_eq!(parted("src/ui/pane.rs"), ("src/ui", "pane.rs"));
+    assert_eq!(parted("Cargo.toml"), ("", "Cargo.toml"));
+    assert_eq!(parted("/etc"), ("/", "etc"));
+    assert_eq!(parted("~/notes/"), ("~", "notes"));
+    // The root has no name, and nothing is listed by none.
+    assert_eq!(parted("/"), ("", ""));
+    let root = json!({"path": "/", "entries": [{"name": "etc"}]});
+    assert_eq!(held(&root, "etc").as_deref(), Some("/etc"));
+    assert_eq!((held(&root, ""), held(&json!({"path": "/x", "entries": null}), "a")), (None, None));
+}
+
+#[tokio::test]
+async fn a_path_is_sought_where_its_pane_is_and_opened_in_an_editor_beside_it() {
+    use served::{answer, next, until, view};
+    let server = served::Server::at("paths");
+    let (client, _notes) = server.client();
+    let mut socket = server.welcome().await.unwrap();
+    let views = served::listed(&mut socket, &["s1"]).await;
+    let tabs = [("w1", Some(("b1", "client:1")))];
+    answer(&mut socket, &views["s1"], view(1, "w1", &tabs)).await;
+    until(&client, "a connection", |view| view.connected).await;
+    let seen = &mut Vec::new();
+    client.try_send(Action::SelectSession("s1".into())).unwrap();
+    let (id, _) = next(&mut socket, "session.attach", seen).await;
+    answer(&mut socket, &id, json!({"view": view(1, "w1", &tabs)})).await;
+    until(&client, "its pane", |view| view.pane("b1").is_some()).await;
+    // It is asked after by its name, in the directory that would hold it.
+    let seek = |path: &str| Action::Seek { pane: "b1".into(), path: path.into() };
+    client.try_send(seek("src/main.rs")).unwrap();
+    let (id, sought) = next(&mut socket, LIST, seen).await;
+    assert_eq!(sought["args"], json!({"path": "src", "prefix": "main.rs", "files": true}));
+    assert_eq!((&sought["session_id"], &sought["block_id"]), (&json!("s1"), &json!("b1")));
+    // The server lists all that begins as the name does, in either case.
+    let entries = json!([{"name": "Main.rs"}, {"name": "main.rs.orig"}, {"name": "main.rs"}]);
+    answer(&mut socket, &id, json!({"path": "/work/src", "entries": entries})).await;
+    let found = until(&client, "where it is", |view| view.found.is_some()).await.found.unwrap();
+    assert_eq!(
+        (found.path.as_str(), found.real.as_deref()),
+        ("src/main.rs", Some("/work/src/main.rs"))
+    );
+    // One that is not there is said not to be, and so is one that could not be asked after.
+    let absent = json!({"payload": {"path": "/work", "entries": [{"name": "nope.txt"}]}});
+    let refused = json!({"error": {"code": "not_found", "message": "no such block"}});
+    for mut said in [absent, refused] {
+        client.try_send(seek("nope")).unwrap();
+        let (id, sought) = next(&mut socket, LIST, seen).await;
+        assert_eq!(sought["args"]["path"], "");
+        said["type"] = json!("response");
+        said["id"] = json!(id);
+        served::say(&mut socket, said).await;
+        let found = until(&client, "that it is not", |view| view.found.is_some()).await.found;
+        assert_eq!(found.unwrap().real, None);
+    }
+    // A file of this machine is the desktop's to open where it is.
+    let (pane, path) = ("b1".to_owned(), "/work/src/main.rs".to_owned());
+    client.try_send(Action::Open { pane, path }).unwrap();
+    let opened = until(&client, "where to open it", |view| view.opened.is_some()).await.opened;
+    assert_eq!(opened, Some("/work/src/main.rs".into()));
+    // The editor is the user's, as their shells name it, and is given the line.
+    let (pane, path) = ("b1".to_owned(), "/work/src/main.rs".to_owned());
+    client.try_send(Action::OpenBeside { pane, path, line: Some(12) }).unwrap();
+    let (_, split) = next(&mut socket, "session.new_split", seen).await;
+    let options = &split["layout"]["block"]["options"];
+    assert_eq!(options["command"], json!(["sh", "-c", EDITOR, "sh", "+12", "/work/src/main.rs"]));
+    assert_eq!((&split["anchor_id"], &options["interactive"]), (&json!("b1"), &json!(true)));
+    assert_eq!((&split["direction"], &split["side"]), (&json!("horizontal"), &json!("after")));
+}

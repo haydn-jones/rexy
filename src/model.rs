@@ -1,7 +1,7 @@
 //! Small UI-facing value model. Terminal frames are immutable, shared snapshots.
 use crate::{program::Program, terminal::Frame, upload::File};
 use serde_json::Value;
-use std::{cmp::Reverse, collections::HashSet, sync::Arc};
+use std::{cmp::Reverse, collections::HashSet, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Default)]
 pub struct View {
@@ -18,6 +18,11 @@ pub struct View {
     /// All that a pane has put out, which the user asked to have copied,
     /// reported likewise.
     pub output: Option<String>,
+    /// A path a pane's machine was asked after, reported likewise.
+    pub found: Option<Sought>,
+    /// A file the user asked to have opened, where it is on this machine for
+    /// the desktop to open, reported likewise.
+    pub opened: Option<PathBuf>,
     /// The panes whose bells have rung since the last snapshot.
     pub rang: HashSet<String>,
     /// What the server says this client's keys do: its answer, once it has one.
@@ -38,6 +43,15 @@ pub struct View {
     /// A pane looked at from elsewhere, in whatever session and tab it is. Its
     /// terminal is fed and drawn as those on show are, and is not taken.
     pub peeked: Option<String>,
+}
+
+/// A path as it reads in a pane, and where the pane's machine has it: once it
+/// has been asked, and if it does.
+#[derive(Clone)]
+pub struct Sought {
+    pub pane: String,
+    pub path: String,
+    pub real: Option<String>,
 }
 
 impl View {
@@ -752,6 +766,26 @@ pub enum Action {
     /// Hand over all that a pane has put out, its history too, as text.
     CopyAll {
         pane: String,
+    },
+    /// Ask a pane's machine where it has a path, as a program in the pane
+    /// would read it. `View::found` says.
+    Seek {
+        pane: String,
+        path: String,
+    },
+    /// Find a file or a directory of a pane's machine for the desktop to open:
+    /// where it is, on this machine, and otherwise a copy of it fetched here.
+    /// `View::opened` says where.
+    Open {
+        pane: String,
+        path: String,
+    },
+    /// Open it in the user's editor instead, at a line of it, in a new pane
+    /// beside this one and so on the pane's own machine.
+    OpenBeside {
+        pane: String,
+        path: String,
+        line: Option<u32>,
     },
     /// Add a host to the server's list, or with the `id` of one there change that one.
     PutHost(Host),

@@ -7,14 +7,13 @@ use std::{
     sync::Arc,
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use futures_util::{SinkExt, future::try_join_all};
 use serde_json::json;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::wire::{self, Ended, Rpc, Target};
+use crate::wire::{self, Rpc, Target};
 
-const PROTOCOL: &str = "rex.data.bytes.v1";
 const RESERVE: &str = "com.superlogical.terminal.upload_begin";
 /// How much of a file goes in one message.
 const PART: usize = 64 * 1024;
@@ -67,11 +66,6 @@ pub fn quoted(path: &str) -> String {
     }
 }
 
-/// A new UUID as the kernel makes one, which is as Rex wants it written.
-fn id() -> Result<String> {
-    Ok(std::fs::read_to_string("/proc/sys/kernel/random/uuid")?.trim().to_owned())
-}
-
 /// Send files to a pane's machine, where its terminal types their paths in
 /// this order once every one has come. Nothing is typed if any does not.
 pub async fn send(
@@ -83,10 +77,10 @@ pub async fn send(
 ) -> Result<()> {
     // Before any is reserved, each is known to be one that can be sent.
     let opened = files.iter().map(File::open).collect::<Result<Vec<_>>>()?;
-    let (batch, count) = (id()?, opened.len());
+    let (batch, count) = (wire::id()?, opened.len());
     let mut sends = Vec::new();
     for (index, (name, size, bytes)) in opened.into_iter().enumerate() {
-        let file = format!("upload:{}", id()?);
+        let file = format!("upload:{}", wire::id()?);
         let args = json!({"ref": file, "name": name, "size": size});
         let mut request = json!({"session_id": session, "block_id": pane, "args": args});
         // A file on its own is no batch.
@@ -112,8 +106,7 @@ async fn stream(
     size: u64,
     mut bytes: Box<dyn Read + Send>,
 ) -> Result<()> {
-    let mut socket = wire::socket(target, "/api/data", PROTOCOL).await?;
-    wire::handshake(&mut socket, &ticket).await?;
+    let mut socket = wire::bytes(target, &ticket).await?;
     let (mut part, mut left) = (vec![0; PART], size);
     while left > 0 {
         let most = PART.min(usize::try_from(left).unwrap_or(PART));
@@ -123,16 +116,8 @@ async fn stream(
         left -= read as u64;
     }
     socket.send(Message::Binary(Vec::new().into())).await?;
-    loop {
-        let Err(error) = wire::next_binary(&mut socket).await else {
-            continue;
-        };
-        return match error.downcast_ref() {
-            Some(Ended::StreamClosed { code: 1000, .. }) => Ok(()),
-            Some(Ended::StreamClosed { code, reason }) => bail!("{name}: {reason} ({code})"),
-            _ => Err(error),
-        };
-    }
+    while wire::part(&mut socket).await.with_context(|| name.clone())?.is_some() {}
+    Ok(())
 }
 
 #[cfg(test)]

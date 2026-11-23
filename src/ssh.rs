@@ -134,9 +134,9 @@ fn private(directory: &Path, user: u32) -> Result<()> {
     Ok(())
 }
 
-/// A fresh path for the local end of a forward, in a directory only this user can reach.
-fn local_socket() -> Result<PathBuf> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
+/// The directory for what Rexy keeps only while the user is logged in, which
+/// only this user can reach.
+pub fn runtime() -> Result<PathBuf> {
     // SAFETY: geteuid has no arguments and cannot fail.
     let user = unsafe { libc::geteuid() };
     // Where there is no runtime directory, the place is everyone's, and each user
@@ -146,6 +146,13 @@ fn local_socket() -> Result<PathBuf> {
         None => std::env::temp_dir().join(format!("rexy-{user}")),
     };
     private(&directory, user)?;
+    Ok(directory)
+}
+
+/// A fresh path for the local end of a forward, in that directory.
+fn local_socket() -> Result<PathBuf> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let directory = runtime()?;
     // A process that was killed leaves its sockets behind. Clear those out.
     for entry in std::fs::read_dir(&directory)?.flatten() {
         let name = entry.file_name();

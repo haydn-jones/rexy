@@ -1,7 +1,9 @@
 //! Links in a terminal's text: those its programs mark as links, and addresses
-//! written out in full. Only the kinds a browser or a mail program takes are
-//! followed. A terminal may show another machine's output, so never a `file:`.
+//! and paths written out in full. Of addresses, only the kinds a browser or a
+//! mail program takes are followed. A terminal may show another machine's
+//! output, so never a `file:`, and a path only where the pane's machine has it.
 use std::{
+    ffi::OsStr,
     io,
     process::{Command, Stdio},
 };
@@ -12,14 +14,30 @@ const SCHEMES: [&str; 4] = ["https://", "http://", "ftp://", "mailto:"];
 /// What may end a sentence an address is written in, without being part of it.
 const TRAILING: &str = ".,;:!?'\"";
 const BRACKETS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
+/// What may come before a path without being part of it.
+const OPENING: &str = "([{'";
 
 pub struct Link {
+    /// Where it leads. Of a path, how it reads, until its pane's machine has
+    /// said where it has it.
     pub target: String,
     /// The cells that show it: a row, and its columns from one up to another.
     pub spans: Vec<(usize, usize, usize)>,
+    pub kind: Kind,
 }
 
-/// The link shown at a column of a row, if it is one that may be followed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    /// An address, for the desktop to open.
+    Address,
+    /// What may be the path of a file or a directory, as a program in the pane
+    /// would read it: a link only if the pane's machine has it. With it is the
+    /// line of the file that was named after it, if one was.
+    Path(Option<u32>),
+}
+
+/// The link shown at a column of a row, if it is one that may be followed, or
+/// the word there that may be a path.
 pub fn at(frame: &Frame, x: usize, y: usize) -> Option<Link> {
     let marked = |row: &crate::terminal::Row| {
         let covers = |(start, end, _): &&(usize, usize, _)| (*start..*end).contains(&x);
@@ -36,11 +54,12 @@ pub fn at(frame: &Frame, x: usize, y: usize) -> Option<Link> {
     });
     let spans = spans.collect();
     let target = target.to_string();
-    followed(&target).then_some(Link { target, spans })
+    followed(&target).then_some(Link { target, spans, kind: Kind::Address })
 }
 
-/// An address written out in the text, which may run over rows that wrap, and
-/// on past the rows shown: the frame holds what of it is out of sight there.
+/// An address or a path written out in the text, which may run over rows that
+/// wrap, and on past the rows shown: the frame holds what of it is out of sight
+/// there.
 fn written(frame: &Frame, x: usize, y: usize) -> Option<Link> {
     let wraps = |row: usize| frame.lines.get(row).is_some_and(|row| row.wrapped);
     let first = (0..y).rev().take_while(|row| wraps(*row)).last().unwrap_or(y);
@@ -80,8 +99,11 @@ fn written(frame: &Frame, x: usize, y: usize) -> Option<Link> {
         return None;
     }
     let word: String = line[start..end].iter().map(|c| c.0).collect();
-    // It begins where its kind is named, which may be after a bracket or a quote.
-    let begin = SCHEMES.iter().filter_map(|scheme| word.find(scheme)).min()?;
+    // An address begins where its kind is named, which may be after a bracket
+    // or a quote. A word with none may be a path, after any of those.
+    let address = SCHEMES.iter().filter_map(|scheme| word.find(scheme)).min();
+    let opening = word.len() - word.trim_start_matches(|c| OPENING.contains(c)).len();
+    let begin = address.unwrap_or(opening);
     let mut target = &word[begin..];
     loop {
         let unopened = |(open, close): &(char, char)| {
@@ -96,7 +118,15 @@ fn written(frame: &Frame, x: usize, y: usize) -> Option<Link> {
     }
     let begin = start + word[..begin].chars().count();
     let shown = &line[begin..begin + target.chars().count()];
-    if !(begin..begin + shown.len()).contains(&here) || !followed(target) {
+    // A path may have a line of its file named after it, and a column after
+    // that: `src/main.rs:12:5`.
+    let numbers = numbered(target).map(|last| numbered(last.0).unwrap_or(last));
+    let (target, kind, may) = match (address, numbers) {
+        (Some(_), _) => (target, Kind::Address, followed(target)),
+        (None, Some((path, line))) => (path, Kind::Path(Some(line)), named(path)),
+        (None, None) => (target, Kind::Path(None), named(target)),
+    };
+    if !(begin..begin + shown.len()).contains(&here) || !may {
         return None;
     }
     let mut spans: Vec<(usize, usize, usize)> = Vec::new();
@@ -107,7 +137,19 @@ fn written(frame: &Frame, x: usize, y: usize) -> Option<Link> {
         }
     }
     let target = target.to_owned();
-    Some(Link { target, spans })
+    Some(Link { target, spans, kind })
+}
+
+/// A path apart from a number that ends it, after a colon.
+fn numbered(path: &str) -> Option<(&str, u32)> {
+    let (path, number) = path.rsplit_once(':')?;
+    Some((path, number.parse().ok()?))
+}
+
+/// Whether a word may name a file: it says something, and is no address of a
+/// kind that is not followed.
+fn named(path: &str) -> bool {
+    path.chars().any(char::is_alphanumeric) && !path.contains("://")
 }
 
 /// Whether a link is of a kind to follow, and is nothing but an address.
@@ -120,8 +162,9 @@ fn followed(target: &str) -> bool {
     kind.is_some_and(|kind| target.len() > kind.len()) && target.chars().all(plain)
 }
 
-/// Hand a link to whatever the desktop opens such links with.
-pub fn open(target: &str) -> io::Result<()> {
+/// Hand a link, or a file of this machine, to whatever the desktop opens such
+/// with.
+pub fn open(target: impl AsRef<OsStr>) -> io::Result<()> {
     let mut opener = Command::new("xdg-open")
         .arg(target)
         .stdin(Stdio::null())

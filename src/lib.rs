@@ -1,4 +1,5 @@
 pub mod backend;
+mod fetch;
 pub mod ghostty;
 pub mod link;
 pub mod model;
