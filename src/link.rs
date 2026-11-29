@@ -102,20 +102,29 @@ fn written(frame: &Frame, x: usize, y: usize) -> Option<Link> {
     // An address begins where its kind is named, which may be after a bracket
     // or a quote. A word with none may be a path, after any of those.
     let address = SCHEMES.iter().filter_map(|scheme| word.find(scheme)).min();
-    let opening = word.len() - word.trim_start_matches(|c| OPENING.contains(c)).len();
-    let begin = address.unwrap_or(opening);
-    let mut target = &word[begin..];
+    let pointed = word.char_indices().nth(here - start).map_or(0, |c| c.0);
+    let (mut begin, mut end) = (address.unwrap_or(0), word.len());
     loop {
+        let target = &word[begin..end];
         let unopened = |(open, close): &(char, char)| {
             target.ends_with(*close)
                 && target.matches(*close).count() > target.matches(*open).count()
         };
-        let extra = target.ends_with(|c| TRAILING.contains(c)) || BRACKETS.iter().any(unopened);
-        if !extra {
+        if target.ends_with(|c| TRAILING.contains(c)) || BRACKETS.iter().any(unopened) {
+            end -= 1;
+        } else if address.is_some() {
+            break;
+        } else if target.starts_with(|c| OPENING.contains(c)) {
+            begin += 1;
+        } else if let Some(open) = opened(target).map(|open| begin + open) {
+            // What a path ends with in brackets is apart from it, and may be
+            // one itself: `Read(src/main.rs)`. The pointer is on one of the two.
+            (begin, end) = if pointed > open { (open + 1, end - 1) } else { (begin, open) };
+        } else {
             break;
         }
-        target = &target[..target.len() - 1];
     }
+    let target = &word[begin..end];
     let begin = start + word[..begin].chars().count();
     let shown = &line[begin..begin + target.chars().count()];
     // A path may have a line of its file named after it, and a column after
@@ -138,6 +147,17 @@ fn written(frame: &Frame, x: usize, y: usize) -> Option<Link> {
     }
     let target = target.to_owned();
     Some(Link { target, spans, kind })
+}
+
+/// Where in a word the bracket that ends it was opened.
+fn opened(word: &str) -> Option<usize> {
+    let &(open, close) = BRACKETS.iter().find(|pair| word.ends_with(pair.1))?;
+    let mut depth = 0;
+    let closes = |&(_, c): &(usize, char)| {
+        depth += i32::from(c == close) - i32::from(c == open);
+        depth == 0
+    };
+    Some(word.char_indices().rev().find(closes)?.0)
 }
 
 /// A path apart from a number that ends it, after a colon.

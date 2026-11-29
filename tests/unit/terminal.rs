@@ -862,6 +862,26 @@ fn a_word_that_may_be_a_path_is_read_apart_from_what_is_around_it() {
     assert_eq!((path(20, 1), path(28, 1), path(31, 1)), (None, None, None));
 }
 
+#[test]
+fn what_a_word_ends_with_in_brackets_is_read_apart_from_it() {
+    let mut terminal = terminal(40, 3);
+    terminal.vt_write(b"Bash(a/run.sh:3) [it](b/(c)/d) e(1).txt");
+    let frame = render(&terminal);
+    let path = |x| {
+        let link = crate::link::at(&frame, x, 0)?;
+        Some((link.target, link.kind, link.spans))
+    };
+    let read = |path: &str, line, span| Some((path.to_owned(), Kind::Path(line), vec![span]));
+    assert_eq!(path(1), read("Bash", None, (0, 0, 4)));
+    assert_eq!(path(8), read("a/run.sh", Some(3), (0, 5, 15)));
+    // The brackets are of neither.
+    assert_eq!((path(4), path(15)), (None, None));
+    assert_eq!(path(18), read("it", None, (0, 18, 20)));
+    // Brackets within a path are of it.
+    assert_eq!(path(25), read("b/(c)/d", None, (0, 22, 29)));
+    assert_eq!(path(32), read("e(1).txt", None, (0, 31, 39)));
+}
+
 /// Counts what each thread asks of the allocator, for the benchmarks.
 struct Counting;
 
