@@ -104,4 +104,4 @@ Each live pane has its own Ghostty worker thread, so parsing never runs on the U
 
 Rex is made by [Superlogical](https://www.superlogical.com/rex). Terminal emulation is [Ghostty](https://ghostty.org)'s, through [libghostty-rs](https://github.com/Uzaaft/libghostty-rs), and the interface is [egui](https://github.com/emilk/egui). Parts of the terminal metadata handling are adapted from [rex-rune](https://github.com/shuv1337/rex-rune). The fonts are Inter and JetBrains Mono.
 
-See [THIRD_PARTY.md](THIRD_PARTY.md) for licences and attribution.
+Rexy is under the [MIT licence](LICENSE). See [THIRD_PARTY.md](THIRD_PARTY.md) for the licences of what it includes, and attribution.
