@@ -335,13 +335,8 @@ impl App {
     pub(super) fn marks(&mut self, views: &[View]) {
         let entered = self.keys.modes.iter().any(|(name, _)| name == SELECT_MODE);
         let typing = self.typing().map(|(server, pane)| (server, pane.to_owned()));
-        let leave = |app: &mut Self| app.keys.modes.retain(|(name, _)| name != SELECT_MODE);
-        if let Some((server, pane)) = self.marking.clone()
-            && (!entered || typing.as_ref() != Some(&(server, pane.clone())))
-        {
-            self.ask(server, &pane, Request::Mark(Mark::End));
-            self.marking = None;
-            return leave(self);
+        if self.marking.is_some() && (!entered || typing != self.marking) {
+            return self.unmark();
         }
         if !entered || self.marking.is_some() {
             return;
@@ -350,8 +345,16 @@ impl App {
             |(server, pane): &(usize, String)| views.get(*server)?.find(pane)?.2.frame.as_ref();
         match typing.filter(|typing| shown(typing).is_some()) {
             Some(_) => self.begin_marking(),
-            None => leave(self),
+            None => self.unmark(),
         }
+    }
+
+    /// Put the caret away, and leave its mode.
+    pub(super) fn unmark(&mut self) {
+        if let Some((server, pane)) = self.marking.take() {
+            self.ask(server, &pane, Request::Mark(Mark::End));
+        }
+        self.keys.modes.retain(|(name, _)| name != SELECT_MODE);
     }
 
     /// Show the caret in the pane that has the keyboard, if one does.

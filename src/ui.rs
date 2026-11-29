@@ -325,8 +325,10 @@ impl App {
         if !home.connected || listed.eq(&home.hosts) {
             return;
         }
-        // A pane looked at goes by its server's place among them, which may change.
+        // A pane looked at goes by its server's place among them, which may
+        // change, and so does one selected from by the keyboard.
         self.unpeek();
+        self.unmark();
         let current = self.servers[self.current].host.id.clone();
         let mut known = self.servers.split_off(1);
         for host in &home.hosts {
