@@ -472,10 +472,10 @@ async fn the_server_says_why_it_closes_the_control_connection() {
     assert_eq!(behind, Ended::Closed { code, reason });
     let words = "This client fell too far behind the server's news";
     assert_eq!(behind.to_string(), words);
-    let reason = "no common API revision: server speaks 14 to 15, client needs 13 to 18; \
+    let reason = "no common API revision: server speaks 14 to 15, client needs 13 to 24; \
                   update the client";
     let new = ended(close(1008, reason)).await;
-    let why = "server speaks 14 to 15, client needs 13 to 18; update the client";
+    let why = "server speaks 14 to 15, client needs 13 to 24; update the client";
     assert_eq!(new, Ended::Incompatible(why.into()));
     let words = format!("This client and the server share no API revision: {why}");
     assert_eq!(new.to_string(), words);
@@ -608,7 +608,7 @@ async fn a_client_is_welcomed_at_a_socket_or_told_why_not() {
     assert_eq!(hello["type"], "hello");
     assert_eq!(hello["reconnect_token"], "last");
     // It offers the newest revision it was written for, and the oldest it can do with.
-    assert_eq!((&hello["api_revision"], &hello["api_min_revision"]), (&json!(18), &json!(13)));
+    assert_eq!((&hello["api_revision"], &hello["api_min_revision"]), (&json!(24), &json!(13)));
     let Some(Message::Close(Some(frame))) = last else {
         panic!("the server was sent no close frame");
     };
@@ -617,7 +617,7 @@ async fn a_client_is_welcomed_at_a_socket_or_told_why_not() {
     // A server that cannot serve the client closes instead of welcoming it. One too
     // old to know that welcomes it at a revision it did not offer. Both are told
     // of in the same words.
-    let why = "server speaks 0 to 12, client needs 13 to 18; update the server";
+    let why = "server speaks 0 to 12, client needs 13 to 24; update the server";
     let refusal = Message::Close(close(1008, &format!("no common API revision: {why}")));
     let old = json!({"type": "welcome", "protocol": CONTROL_PROTOCOL, "api_server_revision": 12});
     for answer in [refusal, Message::Text(old.to_string().into())] {
