@@ -128,6 +128,8 @@ pub struct App {
     rename: Option<Rename>,
     /// The field that finds text in a pane, while it is open.
     find: Option<Find>,
+    /// The pane being selected from by the keyboard, with its server.
+    marking: Option<(usize, String)>,
     remembered: Remembered,
     /// The session the window's title names.
     title: String,
@@ -208,6 +210,7 @@ impl App {
             panes: HashMap::new(),
             keyboard: Keyboard::default(),
             keys: Keys::default(),
+            marking: None,
             todo: Vec::new(),
             toast: Toast::default(),
             rename: None,
@@ -322,8 +325,10 @@ impl App {
         if !home.connected || listed.eq(&home.hosts) {
             return;
         }
-        // A pane looked at goes by its server's place among them, which may change.
+        // A pane looked at goes by its server's place among them, which may
+        // change, and so does one selected from by the keyboard.
         self.unpeek();
+        self.unmark();
         let current = self.servers[self.current].host.id.clone();
         let mut known = self.servers.split_off(1);
         for host in &home.hosts {
@@ -669,6 +674,7 @@ impl eframe::App for App {
         if let Some(left) = self.closing.lapse(Instant::now()) {
             ctx.request_repaint_after(left);
         }
+        self.marks(&views);
         let typed = self.typing().and_then(|(server, pane)| {
             let view = views.get(server).filter(|view| view.connected)?;
             Some((server, view.find(pane)?.2))

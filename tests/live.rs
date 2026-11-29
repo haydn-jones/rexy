@@ -588,12 +588,16 @@ fn live_keymap_actions_and_requests() {
     // them all, but for the keys that copy and paste, which it keeps as they came.
     let mut other = asked.clone();
     for binding in other["defaults"][0]["bindings"].as_array_mut().unwrap() {
-        let key = binding["keys"][0].as_str().unwrap();
-        let (held, name) = key.split_at(key[..key.len() - 1].rfind('+').map_or(0, |at| at + 1));
-        let mut held: Vec<String> = held.split_terminator('+').map(str::to_uppercase).collect();
-        held.reverse();
-        held.push(name.to_uppercase());
-        binding["keys"] = json!([held.join("+")]);
+        // Each key of a sequence.
+        for key in binding["keys"].as_array_mut().unwrap() {
+            let spelled = key.as_str().unwrap();
+            let last = spelled[..spelled.len() - 1].rfind('+').map_or(0, |at| at + 1);
+            let (held, name) = spelled.split_at(last);
+            let mut held: Vec<String> = held.split_terminator('+').map(str::to_uppercase).collect();
+            held.reverse();
+            held.push(name.to_uppercase());
+            *key = json!(held.join("+"));
+        }
     }
     let read = call("client.keymap", other).unwrap();
     for binding in &own {
