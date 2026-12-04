@@ -149,7 +149,7 @@ impl App {
                     tracking,
                 };
                 scroll = pointer.wheel(Wheel::of(frame, tracking), &mut peek.drawn, &mut actions);
-                peek.drawn.paint(&ui.painter_at(within), grid, frame, keyboard, pane.idle);
+                peek.drawn.paint(&ui.painter_at(within), grid, frame, keyboard);
             });
         });
         for action in actions {

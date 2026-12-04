@@ -344,7 +344,7 @@ impl App {
             scroll = pointer.wheel(Wheel::of(frame, tracking), state, &mut actions);
             // A screen that is no longer kept up shows a cursor nobody is at, as
             // does one whose keyboard the palette or a field has for now.
-            state.paint(ui.painter(), grid, frame, keyboard && live, pane.idle);
+            state.paint(ui.painter(), grid, frame, keyboard && live);
             for &(row, start, end) in link.iter().flat_map(|link| &link.spans) {
                 let span = grid.span(row, start, end).intersect(grid.rect);
                 let line = Stroke::new(1.0, rgb(frame.fg));
