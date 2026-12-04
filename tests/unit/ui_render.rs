@@ -25,7 +25,7 @@ fn paint(ctx: &egui::Context, view: &mut PaneView, frame: &Frame, scale: f32) ->
     window.native_pixels_per_point = Some(scale);
     let mut output = ctx.run_ui(input, |ui| {
         let grid = Grid::new(ui.ctx(), ui.max_rect(), SIZE);
-        view.paint(ui.painter(), grid, frame, true, false);
+        view.paint(ui.painter(), grid, frame, true);
     });
     output.textures_delta.clear();
     output
@@ -154,6 +154,31 @@ fn each_kind_of_underline_is_drawn_as_itself() {
     let lines = count(|shape| matches!(shape, Shape::LineSegment { .. }));
     assert_eq!((waves, dots, lines), (1, 12, 6 + 2 + 1));
     assert_eq!(ctx.tessellate(output.shapes, 1.0).len(), 1);
+}
+
+#[test]
+fn a_cursor_is_drawn_the_shape_its_program_asked_for() {
+    let ctx = context();
+    // egui has no fonts until its first pass.
+    paint(&ctx, &mut PaneView::default(), &frame(4, 1, b""), 1.0);
+    let cell = Grid::new(&ctx, Rect::EVERYTHING, SIZE).cell;
+    // How wide and tall the cursor is painted says its shape: a bar is two
+    // points wide, an underline two tall, a block a cell.
+    let drawn = |bytes: &[u8]| {
+        let output = paint(&ctx, &mut PaneView::default(), &frame(4, 1, bytes), 1.0);
+        let cursor = |clipped: &egui::epaint::ClippedShape| match &clipped.shape {
+            Shape::Rect(rect) if rect.fill != Color32::TRANSPARENT => Some(rect.rect.size()),
+            _ => None,
+        };
+        output.shapes.iter().filter_map(cursor).next().unwrap()
+    };
+    // The shapes a shell's vi mode asks for — a block in normal mode, a bar in
+    // insert mode — are drawn as they are anywhere, prompt or not: as Ghostty
+    // draws them. A cursor its program asked nothing of is a block.
+    assert_eq!(drawn(b""), cell);
+    assert_eq!(drawn(b"\x1b[2 q"), cell);
+    assert_eq!(drawn(b"\x1b[6 q"), egui::vec2(2.0, cell.y));
+    assert_eq!(drawn(b"\x1b[4 q"), egui::vec2(cell.x, 2.0));
 }
 
 #[test]
