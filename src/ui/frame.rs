@@ -21,18 +21,19 @@ fn spread(ctx: &egui::Context) -> bool {
 }
 
 /// How round the window's corners are: as round as lets a card's corner lie
-/// evenly within, a gutter in. A window that fills its screen has square ones.
-fn corners(ctx: &egui::Context) -> f32 {
-    match spread(ctx) {
+/// evenly within, a gutter in. A window that fills its screen has square ones,
+/// and so does one whose frame is left to the desktop.
+fn corners(ctx: &egui::Context, framed: bool) -> f32 {
+    match !framed || spread(ctx) {
         true => 0.0,
         false => f32::from(CARD_RADIUS) + GUTTER,
     }
 }
 
 /// The window's ground, which everything in it lies on.
-pub fn ground(ui: &egui::Ui, fill: egui::Color32) {
+pub fn ground(ui: &egui::Ui, fill: egui::Color32, framed: bool) {
     let ctx = ui.ctx();
-    ui.painter().rect_filled(ctx.content_rect(), corners(ctx), fill);
+    ui.painter().rect_filled(ctx.content_rect(), corners(ctx, framed), fill);
 }
 
 /// A row of controls along the top of the window. Where none of them is under
@@ -77,16 +78,19 @@ pub fn controls(ui: &mut egui::Ui) {
 }
 
 /// The window's edges and corners, which drag to size it, and a line around it
-/// to part it from what lies behind. A window that fills its screen has neither.
+/// to part it from what lies behind. A window that fills its screen has neither,
+/// and one whose frame is left to the desktop draws no line of its own.
 /// They are asked for last of all, to have the pointer before anything they lie over.
-pub fn edges(ui: &egui::Ui) {
+pub fn edges(ui: &egui::Ui, framed: bool) {
     let ctx = ui.ctx();
     if spread(ctx) {
         return;
     }
     let window = ctx.content_rect();
-    let line = Stroke::new(1.0, EDGE_LINE);
-    ui.painter().rect_stroke(window, corners(ctx), line, StrokeKind::Inside);
+    if framed {
+        let line = Stroke::new(1.0, EDGE_LINE);
+        ui.painter().rect_stroke(window, corners(ctx, true), line, StrokeKind::Inside);
+    }
     for (direction, rect) in handles(window, EDGE, CORNER) {
         let id = egui::Id::unique(("window edge", direction as u8));
         let handle = ui.interact(rect, id, Sense::click_and_drag());
@@ -134,3 +138,7 @@ pub fn cursor(direction: ResizeDirection) -> CursorIcon {
         NorthEast | SouthWest => CursorIcon::ResizeNeSw,
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/ui_frame.rs"]
+mod tests;

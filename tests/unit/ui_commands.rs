@@ -65,6 +65,7 @@ fn plan(view: &View, focused: &str, name: &str, args: Value) -> Result<String, &
         Deed::CloseTab(_, tab, spared) => format!("close {tab}, spared: {spared}"),
         Deed::Rename(_, tab, name) => format!("rename {tab:?} from {name}"),
         Deed::Font(size) => format!("font {size}"),
+        Deed::Frame => "frame".into(),
         _ => "other".into(),
     })
 }
@@ -290,6 +291,7 @@ fn a_command_is_refused_where_it_has_nothing_to_act_on() {
     view.connected = false;
     assert_eq!(plan(&view, "d", "client.tab.new", Value::Null), Err("refused"));
     assert_eq!(plan(&view, "d", "client.font.reset", Value::Null).as_deref(), Ok("font 15"));
+    assert_eq!(plan(&view, "d", "client.window.frame.toggle", Value::Null).as_deref(), Ok("frame"));
     assert!(plan(&view, "d", "session.refresh", Value::Null).is_ok());
 }
 

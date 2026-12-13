@@ -31,6 +31,9 @@ fn what_changed_is_saved_after_a_moment_and_read_back() {
     // Other clients have no say over the window until they are given it.
     assert!(!first.kept.remote);
     first.kept.remote = true;
+    // The window draws its own rounded corners and outer line until told not to.
+    assert!(first.kept.frame);
+    first.kept.frame = false;
     first.kept.muted.insert("window:a".into());
     first.kept.folded.extend(["session:s".to_owned(), "unix:/a".to_owned()]);
     let place = ["session:s".to_owned(), "window:a".to_owned()];
@@ -58,10 +61,11 @@ fn a_damaged_file_starts_afresh() {
     assert_eq!(open(), fresh());
     // What a file has wrong is as at first, and what it has right is kept.
     let odd = r#"{"font_size": 500, "sidebar": "yes", "sidebar_width": 300,
-        "window": [10, 1e9], "shown": [], "muted": ["window:c"], "folded": {"a": 1}}"#;
+        "window": [10, 1e9], "shown": [], "muted": ["window:c"], "folded": {"a": 1},
+        "frame": "no"}"#;
     write(odd);
     let kept = open();
-    assert_eq!((kept.font_size, kept.sidebar), (32.0, true));
+    assert_eq!((kept.font_size, kept.sidebar, kept.frame), (32.0, true, true));
     assert_eq!((kept.sidebar_width, kept.window), (300.0, [640.0, 16384.0]));
     assert!(kept.shown.is_empty());
     assert_eq!(kept.muted, HashSet::from(["window:c".to_owned()]));
