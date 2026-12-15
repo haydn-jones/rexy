@@ -51,6 +51,9 @@ pub struct Kept {
     pub folded: HashSet<String>,
     /// Whether the server's other clients may have this window do things.
     pub remote: bool,
+    /// Whether the window rounds its own corners and draws its outer line,
+    /// rather than leaving that to the desktop.
+    pub frame: bool,
 }
 
 impl Kept {
@@ -69,6 +72,7 @@ impl Kept {
             muted: from_value(saved("muted")).unwrap_or_default(),
             folded: from_value(saved("folded")).unwrap_or_default(),
             remote: from_value(saved("remote")).unwrap_or(false),
+            frame: from_value(saved("frame")).unwrap_or(true),
         }
     }
 
@@ -82,6 +86,7 @@ impl Kept {
             "muted": self.muted,
             "folded": self.folded,
             "remote": self.remote,
+            "frame": self.frame,
         })
     }
 

@@ -587,7 +587,7 @@ impl eframe::App for App {
         let shown = panes.iter().find_map(|p| p.frame.as_ref());
         let shown = shown.map(|frame| (rgb(frame.bg), frame.ansi.map(rgb)));
         let ground = style::theme(&ctx, shown);
-        frame::ground(root_ui, ground);
+        frame::ground(root_ui, ground, self.remembered.kept.frame);
         // With the sidebar, tabs are listed in it. Without, they run along the top.
         let sidebar = self.remembered.kept.sidebar;
         if sidebar {
@@ -687,7 +687,7 @@ impl eframe::App for App {
         if sidebar {
             self.edge(root_ui);
         }
-        frame::edges(root_ui);
+        frame::edges(root_ui, self.remembered.kept.frame);
         self.answer(&ctx, &views);
         self.questions(&ctx, &views);
         self.peeking(&ctx, &views, shown.inner);
