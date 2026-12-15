@@ -224,6 +224,24 @@ fn a_picture_is_placed_where_its_program_put_it_and_comes_back_with_a_snapshot()
 }
 
 #[test]
+fn a_picture_placed_by_text_is_drawn_in_its_cells_and_their_text_is_not() {
+    let mut terminal = pictured();
+    // A placement with no place of its own, two cells wide and one tall.
+    terminal.vt_write(b"\x1b_Ga=T,U=1,f=24,s=2,v=2,c=2,r=1,i=42,q=2;////////////////\x1b\\");
+    // Its cells are a character in the colour of the picture's number, which
+    // says its row and column by the marks over it, or leaves them to be told.
+    let cells = "\u{10EEEE}\u{305}\u{305}\u{10EEEE}\u{305}\u{30D}";
+    terminal.vt_write(format!("\x1b[38;5;42m{cells}\x1b[39mx\r\n").as_bytes());
+    terminal.vt_write("\x1b[38;5;42m\u{10EEEE}\u{10EEEE}\x1b[39my".as_bytes());
+    let frame = render(&terminal);
+    assert_eq!(frame.text(), "  x\n  y\n");
+    let row = &frame.lines[0];
+    assert_eq!([row.text(0, 1), row.text(1, 2), row.text(2, 3)], ["", "", "x"]);
+    let at: Vec<[f32; 4]> = frame.pictures.iter().map(|placed| placed.at).collect();
+    assert_eq!(at, [[0.0, 0.0, 2.0, 1.0], [0.0, 1.0, 2.0, 1.0]]);
+}
+
+#[test]
 fn a_picture_that_comes_or_goes_alone_is_drawn_and_keeps_its_pixels_meanwhile() {
     let mut terminal = pictured();
     let mut renderer = Renderer::new().unwrap();

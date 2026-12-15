@@ -53,6 +53,9 @@ const SCROLLBACK_BYTES: usize = 32 * 1024 * 1024;
 /// The oldest go when more arrive.
 const PICTURE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_LINK_BYTES: usize = 2048;
+/// The character a program prints where a picture is to show, as Kitty's
+/// protocol has one placed by text: the cell says which part of which picture.
+const PLACEHOLDER: u32 = 0x10_EEEE;
 const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const RENDER_HOLD_LIMIT: Duration = Duration::from_secs(1);
 /// How long a terminal's history is left alone before it is packed.
@@ -791,10 +794,12 @@ fn read(
         }
         let codepoint = raw.codepoint()?;
         let blank = codepoint == 0;
+        // A cell that stands for part of a picture shows that, and no text.
+        let pictured = codepoint == PLACEHOLDER;
         let style = styled.then(|| raw.style_id()).transpose()?;
         // And most of the others hold one character, in the style of the cell
         // before.
-        if !(blank || clustered || linked || hidden)
+        if !(blank || clustered || linked || hidden || pictured)
             && from == Some((style, None))
             && let Some(shown) = char::from_u32(codepoint)
         {
@@ -827,7 +832,7 @@ fn read(
             like.look = row.looks.len() as u16;
             row.looks.push(Look { fg, bg, underline_color, style });
         }
-        if blank || hidden {
+        if blank || hidden || pictured {
         } else if tag == CellContentTag::CodepointGrapheme {
             asked.select(x)?;
             asked.graphemes_utf8(&mut cluster)?;
