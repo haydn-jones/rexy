@@ -166,13 +166,15 @@ fn keys_are_shown_as_they_are_read_on_a_keyboard() {
     assert_eq!(map.tip("Top", "client.scroll.top"), "Top");
     let own = Keymap::own();
     // Of several, the last in the table.
-    assert_eq!(own.shortcut("client.font.increase"), "Cmd+=");
-    assert_eq!(own.shortcut("client.tab.previous"), "Shift+Cmd+[");
-    assert_eq!(own.shortcut("client.scroll.page_up"), "Cmd+PageUp");
+    assert_eq!(own.shortcut("client.font.increase"), "Ctrl+=");
+    assert_eq!(own.shortcut("client.tab.previous"), "Ctrl+Shift+Tab");
+    assert_eq!(own.shortcut("client.scroll.page_up"), "Shift+PageUp");
+    // Super's keys are shown only for what has no other.
+    assert_eq!(own.shortcut("client.find.next"), "Cmd+G");
     assert_eq!(own.shortcut("client.tab.rename"), "");
     // A tab has the keys of its place from the first, or else from the last.
-    assert_eq!(own.tab(1, 3), "Cmd+2");
-    assert_eq!(own.tab(11, 12), "Cmd+9");
+    assert_eq!(own.tab(1, 3), "Alt+2");
+    assert_eq!(own.tab(11, 12), "Alt+9");
     assert_eq!(own.tab(9, 12), "");
 }
 
