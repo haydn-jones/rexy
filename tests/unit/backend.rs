@@ -1055,3 +1055,34 @@ async fn a_path_is_sought_where_its_pane_is_and_opened_in_an_editor_beside_it() 
     assert_eq!((&split["anchor_id"], &options["interactive"]), (&json!("b1"), &json!(true)));
     assert_eq!((&split["direction"], &split["side"]), (&json!("horizontal"), &json!("after")));
 }
+
+#[tokio::test]
+async fn moving_a_pane_to_an_edge_gives_it_half_the_anchors_room() {
+    use served::{answer, next, until};
+    let server = served::Server::at("move");
+    let (client, _notes) = server.client();
+    let mut socket = server.welcome().await.unwrap();
+    let views = served::listed(&mut socket, &["s"]).await;
+    let tab = json!({"window_id": "w", "layers": [{"kind": "tiled", "layout": three()}]});
+    let view = json!({"revision": 1, "active_window_id": "w", "windows": [tab]});
+    answer(&mut socket, &views["s"], view).await;
+    until(&client, "both panes", |v| v.find("a").is_some() && v.find("b").is_some()).await;
+    for (toward, direction, side) in [
+        ([-1.0, 0.0], "horizontal", "before"),
+        ([1.0, 0.0], "horizontal", "after"),
+        ([0.0, -1.0], "vertical", "before"),
+        ([0.0, 1.0], "vertical", "after"),
+    ] {
+        let action = Action::MoveBeside { pane: "a".into(), anchor: "b".into(), toward };
+        client.try_send(action).unwrap();
+        let (id, payload) = next(&mut socket, "session.move_block", &mut Vec::new()).await;
+        assert_eq!(
+            payload,
+            json!({
+                "session_id": "s", "block_id": "a", "anchor_block_id": "b",
+                "direction": direction, "side": side, "ratio": 0.5,
+            })
+        );
+        answer(&mut socket, &id, json!({})).await;
+    }
+}

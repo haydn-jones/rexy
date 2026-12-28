@@ -5,6 +5,7 @@ mod borders;
 mod boxes;
 mod close;
 pub mod commands;
+mod drop;
 mod find;
 mod floats;
 pub mod fonts;
@@ -119,6 +120,7 @@ pub struct App {
     focused: Option<String>,
     panes: HashMap<String, PaneView>,
     keyboard: Keyboard,
+    cancelling_drag: bool,
     /// Where the keyboard stands with home's keymap.
     keys: Keys,
     /// What the buttons and menus have asked for since the window last drew, each
@@ -212,6 +214,7 @@ impl App {
             focused: None,
             panes: HashMap::new(),
             keyboard: Keyboard::default(),
+            cancelling_drag: false,
             keys: Keys::default(),
             marking: None,
             todo: Vec::new(),
@@ -467,6 +470,7 @@ impl eframe::App for App {
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        keys::cancel_drag(ctx, &mut input.events, &mut self.cancelling_drag);
         // Files dropped on the window, as the toolkit tells of them or as this
         // client heard for itself: and then the pointer is where they landed.
         self.dropped = input.dropped_files.iter().map(|file| file.path().to_owned()).collect();
@@ -549,6 +553,7 @@ impl eframe::App for App {
         let view = &views[self.current];
         let here = view.selected_session.clone().map(|session| (self.current, session));
         let tab = view.current_tab();
+        drop::validate(&ctx, self.current, view, tab);
         let at = here.clone().zip(tab.map(|tab| tab.id.clone()));
         visit(&mut self.visited, here);
         visit(&mut self.stood, at);
@@ -662,14 +667,12 @@ impl eframe::App for App {
             if view.connected {
                 self.borders(ui, tab, area, None);
             }
+            let floats = drop::layers(tab, &cards);
+            let target = drop::target(ui.ctx(), view.connected, tab, &cards, &floats);
+            self.pane_drop(ui, target, None);
             // Over those the layers that float, from the back, each on ground
             // that reaches round its panes.
-            for float in tab.floating() {
-                let held =
-                    panes.iter().zip(&cards).filter(|(pane, _)| tab.layer(pane) == Some(float));
-                let Some(round) = held.map(|(_, [card, _])| *card).reduce(Rect::union) else {
-                    continue;
-                };
+            for (float, round) in floats {
                 self.float(ui, tab, float, round, ground);
                 draw(self, ui, Some(float));
                 // Its borders are where the server has them, in a tab that
@@ -681,6 +684,7 @@ impl eframe::App for App {
                     let area = ahead.map_or(area, |(_, ahead)| place(ahead.transform_rect(whole)));
                     self.borders(ui, tab, area, Some(float));
                 }
+                self.pane_drop(ui, target, Some(float));
             }
             within
         });

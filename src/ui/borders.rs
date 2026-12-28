@@ -1,8 +1,9 @@
 //! The borders between the panes of a split tab, which drag to resize them.
-use eframe::egui::{self, CursorIcon, Rect, Sense};
+use eframe::egui::{self, CursorIcon, DragAndDrop, Rect, Sense};
 
 use super::{
     App,
+    rows::Carried,
     style::{eased, tints},
 };
 use crate::model::{Action, Border, Float, Tab};
@@ -29,7 +30,7 @@ fn drag(ui: &egui::Ui, border: &Border, area: Rect) -> Option<f32> {
     let ratio = pointer.map(|pointer| (pointer - room.min)[axis] / room.size()[axis]);
     let ratio = ratio.map(|ratio| ratio.clamp(Border::LEAST, Border::MOST));
     let held = grab.hovered() || grab.dragged();
-    if held {
+    if held && !DragAndDrop::has_payload_of_type::<Carried>(ui.ctx()) {
         ui.ctx().set_cursor_icon(match border.upright {
             true => CursorIcon::ResizeHorizontal,
             false => CursorIcon::ResizeVertical,

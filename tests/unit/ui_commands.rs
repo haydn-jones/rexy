@@ -212,6 +212,9 @@ fn an_action_with_a_direction_goes_by_a_name_of_its_own() {
     let moved = |way: &str| plan(&view, "b", "pane.move", json!({"direction": way}));
     assert_eq!(moved("right").as_deref(), Ok("swap b idle"));
     assert_eq!(moved("left"), Err("refused"));
+    view.sessions[0].tabs[1].zoomed = true;
+    assert_eq!(plan(&view, "b", "pane.move.right", Value::Null), Err("refused"));
+    assert_eq!(plan(&view, "b", "pane.move", right), Err("refused"));
 }
 
 #[test]

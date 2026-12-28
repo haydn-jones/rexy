@@ -143,19 +143,18 @@ impl App {
             let grip = ui.interact(bar, id, Sense::click_and_drag());
             // One that floats has it from the moment it is taken hold of.
             picked = grip.clicked() || (float.is_some() && grip.drag_started());
-            // Dragged, it carries the pane to a row of the sidebar or a tab
-            // along the top, and its title goes with the pointer meanwhile.
-            // But one that floats is moved by it, where it is.
             if let Some(float) = float {
                 self.grip(&grip, float, None);
             } else if grip.drag_started()
+                && pane.float.is_none()
                 && let Some(session) = view.selected_session.clone()
             {
                 let from = Target { server: self.current, session, tab: Some(tab.id.clone()) };
                 DragAndDrop::set_payload(ui.ctx(), Carried { from, pane: pane.id.clone() });
             }
-            let carried = grip.interact_pointer_pos().filter(|_| grip.dragged() && float.is_none());
-            if let Some(at) = carried {
+            if let Some(at) = grip.interact_pointer_pos()
+                && DragAndDrop::payload::<Carried>(ui.ctx()).is_some_and(|c| c.pane == pane.id)
+            {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 let layer = egui::LayerId::new(egui::Order::Tooltip, id);
                 let painter = ui.ctx().layer_painter(layer);
