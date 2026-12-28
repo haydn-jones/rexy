@@ -73,7 +73,7 @@ fn hit<'a>(
     let input = egui::RawInput { events: vec![Event::PointerMoved(at)], ..Default::default() };
     let mut found = None;
     let output = ctx.run_ui(input, |ui| {
-        found = target(ui.ctx(), connected, tab, cards, &layers(tab, cards));
+        found = target(ui, connected, tab, cards, &layers(tab, cards));
     });
     output.drop_without_applying_deltas();
     found.map(|target| (target.pane.id.as_str(), target.zone))
@@ -91,6 +91,31 @@ fn only_another_displayed_card_in_a_connected_unzoomed_tab_takes_a_drop() {
     assert_eq!(hit(&tab, &cards, right.center(), false), None);
     tab.zoomed = true;
     assert_eq!(hit(&tab, &cards, right.center(), true), None);
+}
+
+#[test]
+fn a_foreground_area_blocks_drops_on_the_card_beneath_it() {
+    let tab = Tab { panes: vec![pane("a", None), pane("b", None)], ..Tab::default() };
+    let card = rect(210.0, 0.0, 200.0, 300.0);
+    let cards = [[Rect::NOTHING; 2], [card; 2]];
+    let ctx = egui::Context::default();
+    let overlay = |ui: &egui::Ui| {
+        egui::Area::new(egui::Id::unique("overlay"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(card.min)
+            .show(ui.ctx(), |ui| ui.set_min_size(card.size()));
+    };
+    let output = ctx.run_ui(egui::RawInput::default(), |ui| overlay(ui));
+    output.drop_without_applying_deltas();
+    DragAndDrop::set_payload(&ctx, carried());
+    let input =
+        egui::RawInput { events: vec![Event::PointerMoved(card.center())], ..Default::default() };
+    let output = ctx.run_ui(input, |ui| {
+        assert!(target(ui, true, &tab, &cards, &[]).is_some());
+        overlay(ui);
+        assert!(target(ui, true, &tab, &cards, &[]).is_none());
+    });
+    output.drop_without_applying_deltas();
 }
 
 #[test]
@@ -149,20 +174,39 @@ fn a_drag_survives_zoom_but_not_a_change_of_server_session_tab_or_source() {
     assert!(!valid(1, "s", None));
     assert!(!valid(1, "s", Some(&Tab { id: "other".into(), ..tab.clone() })));
     assert!(!valid(1, "s", Some(&Tab { panes: vec![], ..tab.clone() })));
-    assert!(!valid(1, "s", Some(&Tab { panes: vec![pane("a", Some("f"))], ..tab })));
+    let mut tab = Tab {
+        panes: vec![pane("a", Some("f"))],
+        floats: vec![Float { id: "f".into(), ..Float::default() }],
+        ..tab
+    };
+    assert!(valid(1, "s", Some(&tab)));
+    tab.zoomed = false;
+    assert!(!valid(1, "s", Some(&tab)));
+}
+
+fn escape(pressed: bool, repeat: bool) -> Event {
+    Event::Key { key: Key::Escape, physical_key: None, pressed, repeat, modifiers: Modifiers::NONE }
+}
+
+#[test]
+fn losing_focus_ends_escape_suppression_even_without_key_up() {
+    let ctx = egui::Context::default();
+    DragAndDrop::set_payload(&ctx, carried());
+    let mut held = false;
+    let mut events = vec![escape(true, false), Event::WindowFocused(false)];
+    keys::cancel_drag(&ctx, &mut events, &mut held);
+    assert!(!held);
+    assert_eq!(events, [Event::WindowFocused(false)]);
+    let next = vec![Event::WindowFocused(true), escape(true, false), escape(false, false)];
+    let mut events = next.clone();
+    keys::cancel_drag(&ctx, &mut events, &mut held);
+    assert_eq!(events, next);
 }
 
 #[test]
 fn escape_cancels_before_a_drop_and_stays_out_of_the_terminal_through_key_up() {
     let ctx = egui::Context::default();
     DragAndDrop::set_payload(&ctx, carried());
-    let escape = |pressed, repeat| Event::Key {
-        key: Key::Escape,
-        physical_key: None,
-        pressed,
-        repeat,
-        modifiers: Modifiers::NONE,
-    };
     let release = Event::PointerButton {
         pos: pos2(100.0, 100.0),
         button: egui::PointerButton::Primary,

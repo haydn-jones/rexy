@@ -23,6 +23,9 @@ const HINTS: usize = 18;
 
 pub(super) fn cancel_drag(ctx: &egui::Context, events: &mut Vec<egui::Event>, held: &mut bool) {
     events.retain(|event| {
+        if matches!(event, egui::Event::WindowFocused(false)) {
+            *held = false;
+        }
         let egui::Event::Key { key: Key::Escape, pressed, .. } = event else {
             return true;
         };

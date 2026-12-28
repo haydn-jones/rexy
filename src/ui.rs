@@ -668,7 +668,7 @@ impl eframe::App for App {
                 self.borders(ui, tab, area, None);
             }
             let floats = drop::layers(tab, &cards);
-            let target = drop::target(ui.ctx(), view.connected, tab, &cards, &floats);
+            let target = drop::target(ui, view.connected, tab, &cards, &floats);
             self.pane_drop(ui, target, None);
             // Over those the layers that float, from the back, each on ground
             // that reaches round its panes.

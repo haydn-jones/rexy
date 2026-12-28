@@ -143,10 +143,12 @@ impl App {
             let grip = ui.interact(bar, id, Sense::click_and_drag());
             // One that floats has it from the moment it is taken hold of.
             picked = grip.clicked() || (float.is_some() && grip.drag_started());
+            // Dragged, it carries the pane to a row of the sidebar or a tab
+            // along the top, and its title goes with the pointer meanwhile.
+            // But one that floats is moved by it, where it is.
             if let Some(float) = float {
                 self.grip(&grip, float, None);
             } else if grip.drag_started()
-                && pane.float.is_none()
                 && let Some(session) = view.selected_session.clone()
             {
                 let from = Target { server: self.current, session, tab: Some(tab.id.clone()) };

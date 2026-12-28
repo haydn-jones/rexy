@@ -71,7 +71,9 @@ pub(super) fn validate(ctx: &egui::Context, server: usize, view: &View, tab: Opt
     if from.server != server
         || Some(&from.session) != view.selected_session.as_ref()
         || from.tab.as_ref() != tab.map(|tab| &tab.id)
-        || !tab.is_some_and(|tab| tab.tiled().any(|pane| pane.id == carried.pane))
+        || !tab.is_some_and(|tab| {
+            tab.panes.iter().any(|pane| pane.id == carried.pane && tab.layer(pane).is_none())
+        })
     {
         DragAndDrop::clear_payload(ctx);
     }
@@ -99,15 +101,16 @@ pub(super) struct Target<'a> {
 }
 
 pub(super) fn target<'a>(
-    ctx: &egui::Context,
+    ui: &egui::Ui,
     connected: bool,
     tab: &'a Tab,
     cards: &[[Rect; 2]],
     floats: &[(&Float, Rect)],
 ) -> Option<Target<'a>> {
-    let carried = DragAndDrop::payload::<Carried>(ctx)?;
+    let carried = DragAndDrop::payload::<Carried>(ui.ctx())?;
     (connected && !tab.zoomed).then_some(())?;
-    let at = ctx.input(|i| i.pointer.latest_pos())?;
+    let at = ui.input(|i| i.pointer.latest_pos())?;
+    (ui.ctx().layer_id_at(at) == Some(ui.layer_id())).then_some(())?;
     let front = floats.iter().rev().find(|(_, round)| round.contains(at));
     let layer = front.map(|(float, _)| &float.id);
     let mut panes = tab.panes.iter().zip(cards);
