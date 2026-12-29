@@ -563,7 +563,8 @@ impl Tab {
             let alongside = start < from_end - SLACK && end > from_start + SLACK;
             (gap > -SLACK && alongside).then_some((gap, start))
         };
-        let near = self.panes.iter().filter_map(|pane| Some((reach(pane)?, pane)));
+        let layer = self.panes.iter().filter(|pane| pane.id != from.id && pane.float == from.float);
+        let near = layer.filter_map(|pane| Some((reach(pane)?, pane)));
         let nearest = near.min_by(|(a, _), (b, _)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         nearest.map(|(_, pane)| pane)
     }
@@ -831,6 +832,11 @@ pub enum Action {
     Swap {
         pane: String,
         with: String,
+    },
+    MoveBeside {
+        pane: String,
+        anchor: String,
+        toward: [f32; 2],
     },
     /// Take a pane out of its tab and into another of its session, beside the
     /// pane in front there, or with no `tab` into one of its own.

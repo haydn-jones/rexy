@@ -1,7 +1,7 @@
 //! The keys that are the window's own, by the keymap in force, and those that go
 //! to the terminal. Other clients' requests are answered here too, and what
 //! home's actions ask of the window's other servers is passed on.
-use eframe::egui::{self, Align2, Key, Margin, Modifiers, Popup, Rect};
+use eframe::egui::{self, Align2, DragAndDrop, Key, Margin, Modifiers, Popup, Rect};
 use serde_json::Value;
 
 use super::{
@@ -10,6 +10,7 @@ use super::{
     input,
     keymap::{self, Binding, FORWARD, Step},
     palette,
+    rows::Carried,
     style::{BODY, DIM, SMALL, bold, hint, hint_width},
 };
 use crate::{
@@ -19,6 +20,26 @@ use crate::{
 
 /// How many keys are said to be pressable next after part of a sequence.
 const HINTS: usize = 18;
+
+pub(super) fn cancel_drag(ctx: &egui::Context, events: &mut Vec<egui::Event>, held: &mut bool) {
+    events.retain(|event| {
+        if matches!(event, egui::Event::WindowFocused(false)) {
+            *held = false;
+        }
+        let egui::Event::Key { key: Key::Escape, pressed, .. } = event else {
+            return true;
+        };
+        if *pressed && DragAndDrop::has_payload_of_type::<Carried>(ctx) {
+            DragAndDrop::clear_payload(ctx);
+            *held = true;
+        }
+        if *held {
+            *held = *pressed;
+            return false;
+        }
+        true
+    });
+}
 
 impl App {
     /// While part of a sequence of keys has been pressed, or a mode is entered,

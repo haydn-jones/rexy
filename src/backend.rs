@@ -1623,6 +1623,17 @@ impl<'a> Connection<'a> {
                 let payload = json!({"block_id": pane, "other_block_id": with});
                 (self.session(&pane)?, "session.swap_blocks", payload, None)
             }
+            Action::MoveBeside { pane, anchor, toward } => {
+                let (direction, side) = placement(toward);
+                let payload = json!({
+                    "block_id": pane,
+                    "anchor_block_id": anchor,
+                    "direction": direction,
+                    "side": side,
+                    "ratio": 0.5,
+                });
+                (self.session(&pane)?, "session.move_block", payload, None)
+            }
             Action::Divide(borders) => {
                 for border in borders {
                     let request = json!({
@@ -2095,13 +2106,20 @@ async fn stream(
     }
 }
 
+fn placement([x, y]: [f32; 2]) -> (&'static str, &'static str) {
+    let direction = if y == 0.0 { "horizontal" } else { "vertical" };
+    let side = if x + y < 0.0 { "before" } else { "after" };
+    (direction, side)
+}
+
 /// What asks for a new pane on one side of a pane, with this in it: the side
 /// one step along x or y is `toward`.
-fn beside(pane: &str, [x, y]: [f32; 2], layout: Value) -> Value {
+fn beside(pane: &str, toward: [f32; 2], layout: Value) -> Value {
+    let (direction, side) = placement(toward);
     json!({
         "anchor_id": pane,
-        "direction": if y == 0.0 { "horizontal" } else { "vertical" },
-        "side": if x + y < 0.0 { "before" } else { "after" },
+        "direction": direction,
+        "side": side,
         "layout": layout,
         "focus": true,
     })

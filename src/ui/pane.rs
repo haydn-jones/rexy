@@ -154,8 +154,9 @@ impl App {
                 let from = Target { server: self.current, session, tab: Some(tab.id.clone()) };
                 DragAndDrop::set_payload(ui.ctx(), Carried { from, pane: pane.id.clone() });
             }
-            let carried = grip.interact_pointer_pos().filter(|_| grip.dragged() && float.is_none());
-            if let Some(at) = carried {
+            if let Some(at) = grip.interact_pointer_pos()
+                && DragAndDrop::payload::<Carried>(ui.ctx()).is_some_and(|c| c.pane == pane.id)
+            {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 let layer = egui::LayerId::new(egui::Order::Tooltip, id);
                 let painter = ui.ctx().layer_painter(layer);

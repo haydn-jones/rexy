@@ -698,6 +698,7 @@ impl Standing<'_> {
             }
             // It changes places with the pane on that side of it.
             "pane.move.left" | "pane.move.right" | "pane.move.up" | "pane.move.down" => {
+                (!tab?.zoomed).then_some(())?;
                 let with = tab?.beside(&pane?.id, toward(name)?)?.id.clone();
                 Deed::Server(Action::Swap { pane: pane?.id.clone(), with })
             }

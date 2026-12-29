@@ -33,6 +33,30 @@ fn the_pane_beside_another_is_the_nearest_alongside_it() {
 }
 
 #[test]
+fn a_pane_has_neighbours_only_in_its_own_layer() {
+    let at = |id, x, layer: Option<&str>| Pane {
+        float: layer.map(str::to_owned),
+        ..pane(id, [x, 0.0, 0.2, 1.0])
+    };
+    let tab = Tab {
+        panes: vec![
+            at("a", 0.0, None),
+            at("b", 0.8, None),
+            at("c", 0.2, Some("back")),
+            at("d", 0.6, Some("back")),
+            at("e", 0.4, Some("front")),
+        ],
+        ..Tab::default()
+    };
+    let beside = |id, x| tab.beside(id, [x, 0.0]).map(|pane| pane.id.as_str());
+    assert_eq!(beside("a", 1.0), Some("b"));
+    assert_eq!(beside("b", -1.0), Some("a"));
+    assert_eq!(beside("c", 1.0), Some("d"));
+    assert_eq!(beside("c", -1.0), None);
+    assert_eq!(beside("e", 1.0), None);
+}
+
+#[test]
 fn a_tab_says_the_most_pressing_thing_any_of_its_panes_has_to() {
     let says = |id: &str, activity, message: &str| Pane {
         activity,
